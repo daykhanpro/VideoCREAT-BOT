@@ -18,7 +18,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "tm.oraz.tekstwideo"
-        minSdk = 29; targetSdk = 36; versionCode = 5; versionName = "1.4"
+        minSdk = 29; targetSdk = 36; versionCode = 6; versionName = "1.5"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {
