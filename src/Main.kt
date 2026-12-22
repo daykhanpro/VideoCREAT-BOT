@@ -23,6 +23,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Canvas as Draw
+import androidx.compose.animation.core.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +53,7 @@ private val Bg = Color(0xFF232427)
 private val Card = Color(0xFF2E3034)
 private val Accent = Color(0xFFFF8A3D)
 
-data class Msg(val id: Long, val text: String = "", val mine: Boolean = false, val file: File? = null, val thumb: Bitmap? = null, val progress: Float? = null)
+data class Msg(val id: Long, val text: String = "", val mine: Boolean = false, val file: File? = null, val thumb: Bitmap? = null, val progress: Float? = null, val source: String = "", val style: Style = Style())
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,85 +64,176 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun BotFace(size: Int, busy: Boolean) {
+    val t by rememberInfiniteTransition(label = "bot").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(if (busy) 900 else 3200, easing = LinearEasing)), label = "t")
+    Draw(Modifier.size(size.dp)) {
+        val w = this.size.width
+        drawCircle(Color(0xFF5FD3C4), w * (if (busy) .06f + .05f * t else .07f), Offset(w / 2, w * .1f))
+        drawRoundRect(Accent, Offset(w * .08f, w * .18f), Size(w * .84f, w * .74f), CornerRadius(w * .3f))
+        val eye = if (t > .93f) .03f else .2f
+        val look = if (busy) (if (t < .5f) t - .25f else .75f - t) * .2f else 0f
+        listOf(.34f, .66f).forEach {
+            drawOval(Color(0xFF232427), Offset(w * (it - .08f + look), w * (.53f - eye / 2)), Size(w * .16f, w * eye))
+        }
+    }
+}
+
+@Composable
+fun Dots() {
+    val t by rememberInfiniteTransition(label = "dots").animateFloat(0f, 3f,
+        infiniteRepeatable(tween(900, easing = LinearEasing)), label = "d")
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(3) { Box(Modifier.offset(y = if (t.toInt() == it) (-4).dp else 0.dp).size(8.dp).background(Accent, CircleShape)) }
+    }
+}
+
+@Composable
+fun Typed(text: String, done: Boolean, finish: () -> Unit) {
+    var n by remember(text) { mutableIntStateOf(if (done) text.length else 0) }
+    LaunchedEffect(text) {
+        while (n < text.length) { delay(18); n++ }
+        finish()
+    }
+    Text(text.take(n), color = Color.White, fontSize = 15.sp)
+}
+
+@Composable
 fun Chat() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val msgs = remember { mutableStateListOf(Msg(0, "Tekst ýazyň, men ony wideo edeýin. Sazlamalar + düwmesinde.")) }
+    val msgs = remember { mutableStateListOf(Msg(0, "Salam! Men wideo kömekçiňiz. Tekst ýazyň, wideo edeýin. “1:1 bolsun” ýa-da “ýazgyny sary et” diýip hem bilersiňiz.")) }
+    val typed = remember { mutableSetOf<Long>() }
+    var next by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var input by remember { mutableStateOf("") }
     var style by remember { mutableStateOf(Style()) }
     var menu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<File?>(null) }
     val list = rememberLazyListState()
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) style = style.copy(photo = uri)
-    }
-    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) style = style.copy(music = uri, musicName = fileName(context, uri), musicStart = 0)
-    }
     LaunchedEffect(msgs.size) { list.animateScrollToItem(msgs.lastIndex) }
+
+    suspend fun say(text: String) {
+        val id = next++
+        msgs.add(Msg(id))
+        delay(700)
+        msgs[msgs.lastIndex] = Msg(id, text)
+        delay(text.length * 18L + 250)
+    }
+
+    suspend fun make(text: String, base: Style) {
+        val (chosen, note) = mood(text, base)
+        say(if (note.isEmpty()) answer(chosen) else "$note ${answer(chosen)}")
+        val id = next++
+        msgs.add(Msg(id, progress = 0f, style = chosen))
+        val slot = msgs.lastIndex
+        msgs[slot] = try {
+            withContext(Dispatchers.Default) {
+                val scene = Scene(text, chosen, chosen.photo?.let { loadPhoto(context, it) })
+                val file = File(context.cacheDir, "wideo_$id.mp4")
+                val update = { p: Float -> msgs[slot] = Msg(id, progress = p, style = chosen) }
+                val music = chosen.music
+                if (music == null) encode(scene, file, update)
+                else {
+                    val silent = File(context.cacheDir, "silent_$id.mp4")
+                    try {
+                        encode(scene, silent) { update(it * .9f) }
+                        update(.92f)
+                        addMusic(context, silent, music, chosen.musicStart, scene.seconds, file)
+                    } finally {
+                        silent.delete()
+                    }
+                }
+                val thumb = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
+                scene.draw(Canvas(thumb), scene.seconds - .1f)
+                Msg(id, file = file, thumb = thumb, source = text, style = chosen)
+            }
+        } catch (e: Exception) {
+            Msg(id, "Gynansam-da, wideo döredip bolmady: ${e.message}")
+        }
+    }
+
+    fun run(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch { try { block() } finally { busy = false } }
+    }
 
     fun send() {
         val text = input.trim()
         if (text.isEmpty() || busy) return
-        input = ""; busy = true
-        val id = System.currentTimeMillis()
-        msgs.add(Msg(id, text, true)); msgs.add(Msg(id + 1, progress = 0f))
-        val slot = msgs.lastIndex
-        val chosen = style
-        scope.launch {
-            msgs[slot] = try {
-                withContext(Dispatchers.Default) {
-                    val scene = Scene(text, chosen, chosen.photo?.let { loadPhoto(context, it) })
-                    val file = File(context.cacheDir, "wideo_$id.mp4")
-                    val music = chosen.music
-                    if (music == null) encode(scene, file) { msgs[slot] = Msg(id + 1, progress = it) }
-                    else {
-                        val silent = File(context.cacheDir, "silent_$id.mp4")
-                        try {
-                            encode(scene, silent) { msgs[slot] = Msg(id + 1, progress = it * .9f) }
-                            addMusic(context, silent, music, chosen.musicStart, scene.seconds, file)
-                        } finally {
-                            silent.delete()
-                        }
-                    }
-                    val thumb = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
-                    scene.draw(Canvas(thumb), scene.seconds - .1f)
-                    Msg(id + 1, file = file, thumb = thumb)
-                }
-            } catch (e: Exception) {
-                Msg(id + 1, "Wideo döredip bolmady: ${e.message}")
+        input = ""
+        msgs.add(Msg(next++, text, true))
+        val changed = command(text, style)
+        run {
+            if (changed != null) {
+                style = changed
+                if (last.isEmpty()) say("Sazlamany üýtgetdim. Indi wideo tekstini ýazyň.") else make(last, changed)
+            } else {
+                last = text
+                make(text, style)
             }
-            busy = false
         }
     }
 
+    fun redo(m: Msg, s: Style) = run { style = s; last = m.source; make(m.source, s) }
+
     Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
-        Text("▶ Tekst Wideo", Modifier.padding(16.dp, 10.dp), color = Accent, fontSize = 18.sp)
+        Surface(color = Card, shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BotFace(40, busy)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Wideo Bot", color = Color.White, fontSize = 17.sp)
+                    Text(if (busy) "işleýär…" else "taýýar • internetsiz", color = Color(0xFF5FD3C4), fontSize = 12.sp)
+                }
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(msgs, key = { it.id }) { m ->
                 Box(Modifier.fillMaxWidth(), if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Surface(color = if (m.mine) Color(0xFF44474E) else Card, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 280.dp)) {
-                        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val shape = if (m.mine) RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp)
+                    Surface(color = if (m.mine) Color(0xFF4A3A30) else Card, shape = shape, modifier = Modifier.widthIn(max = 290.dp)) {
+                        Column(Modifier.padding(14.dp, 11.dp)) {
                             if (m.progress != null) {
-                                CircularProgressIndicator(progress = { m.progress })
-                                Text("Döredýär… ${(m.progress * 100).toInt()}%", color = Color.White)
+                                val step = when {
+                                    m.progress < .05f -> "Tekst okalýar"
+                                    m.progress >= .9f && m.style.music != null -> "Saz goşulýar"
+                                    else -> "Kadrlar çyzylýar"
+                                }
+                                Text("$step… ${(m.progress * 100).toInt()}%", color = Color.White, fontSize = 13.sp)
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(progress = { m.progress }, modifier = Modifier.width(200.dp))
                             } else if (m.file != null && m.thumb != null) {
                                 Image(m.thumb.asImageBitmap(), "Wideo", Modifier.heightIn(max = 260.dp))
                                 Row {
                                     TextButton({ playing = m.file }) { Text("▶ Görmek") }
                                     TextButton({ save(context, m.file) }) { Text("↓ Ýüklemek") }
                                 }
-                            } else Text(m.text, color = Color.White)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val s = m.style
+                                    AssistChip({ redo(m, s.copy(back = (s.back + 1) % backs.size, photo = null)) }, { Text("Fony çalyş") })
+                                    AssistChip({ redo(m, s.copy(anim = (s.anim + 1) % anims.size)) }, { Text("Başga animasiýa") })
+                                    AssistChip({ redo(m, s.copy(speed = 2)) }, { Text("Has çalt") })
+                                }
+                            } else if (m.mine) Text(m.text, color = Color.White, fontSize = 15.sp)
+                            else if (m.text.isEmpty()) Dots()
+                            else Typed(m.text, m.id in typed) { typed.add(m.id) }
                         }
                     }
                 }
             }
         }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Doglan günüň gutly bolsun!", "Seni söýýärin", "Täze ýylyňyz gutly!").forEach {
+                SuggestionChip({ input = it }, { Text(it, fontSize = 12.sp) })
+            }
+        }
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalIconButton({ menu = true }, Modifier.size(48.dp), shape = CircleShape) { Text("+", fontSize = 24.sp) }
             Spacer(Modifier.width(6.dp))
-            TextField(input, { input = it.take(600) }, Modifier.weight(1f), placeholder = { Text("Tekst ýazyň…") }, maxLines = 4,
+            TextField(input, { input = it.take(600) }, Modifier.weight(1f), placeholder = { Text("Tekst ýa-da buýruk…") }, maxLines = 4,
                 shape = RoundedCornerShape(24.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Card, unfocusedContainerColor = Card,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
