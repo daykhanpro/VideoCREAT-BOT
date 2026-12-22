@@ -5,6 +5,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.MediaController
@@ -60,6 +68,12 @@ fun Chat() {
     var busy by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<File?>(null) }
     val list = rememberLazyListState()
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) style = style.copy(photo = uri)
+    }
+    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) style = style.copy(music = uri, musicName = fileName(context, uri), musicStart = 0)
+    }
     LaunchedEffect(msgs.size) { list.animateScrollToItem(msgs.lastIndex) }
 
     fun send() {
@@ -73,9 +87,19 @@ fun Chat() {
         scope.launch {
             msgs[slot] = try {
                 withContext(Dispatchers.Default) {
-                    val scene = Scene(text, chosen)
+                    val scene = Scene(text, chosen, chosen.photo?.let { loadPhoto(context, it) })
                     val file = File(context.cacheDir, "wideo_$id.mp4")
-                    encode(scene, file) { msgs[slot] = Msg(id + 1, progress = it) }
+                    val music = chosen.music
+                    if (music == null) encode(scene, file) { msgs[slot] = Msg(id + 1, progress = it) }
+                    else {
+                        val silent = File(context.cacheDir, "silent_$id.mp4")
+                        try {
+                            encode(scene, silent) { msgs[slot] = Msg(id + 1, progress = it * .9f) }
+                            addMusic(context, silent, music, chosen.musicStart, scene.seconds, file)
+                        } finally {
+                            silent.delete()
+                        }
+                    }
                     val thumb = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
                     scene.draw(Canvas(thumb), scene.seconds - .1f)
                     Msg(id + 1, file = file, thumb = thumb)
@@ -121,7 +145,11 @@ fun Chat() {
         }
     }
 
-    if (menu) ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = Card) { Settings(style) { style = it } }
+    if (menu) ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = Card) {
+        Settings(style, { style = it },
+            { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            { pickMusic.launch("audio/*") })
+    }
 
     playing?.let { file ->
         Dialog(onDismissRequest = { playing = null }) {
@@ -137,14 +165,14 @@ fun Chat() {
 }
 
 @Composable
-fun Settings(s: Style, change: (Style) -> Unit) {
+fun Settings(s: Style, change: (Style) -> Unit, photo: () -> Unit, music: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     TabRow(tab, containerColor = Card) {
-        listOf("Format", "Animasiýa", "Fon", "Ýazgy").forEachIndexed { i, name ->
+        listOf("Format", "Animasiýa", "Fon", "Ýazgy", "Saz").forEachIndexed { i, name ->
             Tab(tab == i, { tab = i }, text = { Text(name, fontSize = 12.sp, maxLines = 1) })
         }
     }
-    Column(Modifier.fillMaxWidth().height(260.dp).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().height(300.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
         when (tab) {
             0 -> Chips("Ölçeg", formats.map { it.first }, s.format) { change(s.copy(format = it)) }
             1 -> {
@@ -152,8 +180,21 @@ fun Settings(s: Style, change: (Style) -> Unit) {
                 Chips("Tizlik", speeds.map { it.first }, s.speed) { change(s.copy(speed = it)) }
             }
             2 -> {
+                Row {
+                    Button(photo) { Text(if (s.photo == null) "Galereýadan surat" else "Suraty çalyş") }
+                    if (s.photo != null) TextButton({ change(s.copy(photo = null)) }) { Text("Aýyr") }
+                }
                 Chips("Arka fon", backs.map { it.first }, s.back) { change(s.copy(back = it)) }
                 Chips("Bezeg", decors, s.decor) { change(s.copy(decor = it)) }
+            }
+            4 -> {
+                Button(music) { Text(if (s.music == null) "MP3 saýla" else "Sazy çalyş") }
+                if (s.music != null) {
+                    Text(s.musicName, color = Color.White, maxLines = 2)
+                    val starts = listOf(0, 15, 30, 60)
+                    Chips("Sazyň başlaýan ýeri", starts.map { "$it sek" }, starts.indexOf(s.musicStart)) { change(s.copy(musicStart = starts[it])) }
+                    TextButton({ change(s.copy(music = null, musicName = "")) }) { Text("Sazy aýyr") }
+                }
             }
             else -> {
                 Chips("Reňk", inks.map { it.first }, s.ink) { change(s.copy(ink = it)) }
@@ -170,6 +211,18 @@ fun Chips(title: String, names: List<String>, selected: Int, pick: (Int) -> Unit
         names.forEachIndexed { i, n -> FilterChip(selected == i, { pick(i) }, { Text(n) }) }
     }
 }
+
+private fun fileName(context: Context, uri: Uri): String =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    } ?: "Saz"
+
+private fun loadPhoto(context: Context, uri: Uri): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val side = maxOf(info.size.width, info.size.height)
+        if (side > 1600) decoder.setTargetSize(info.size.width * 1600 / side, info.size.height * 1600 / side)
+    }
 
 fun save(context: Context, file: File) {
     val values = ContentValues().apply {
