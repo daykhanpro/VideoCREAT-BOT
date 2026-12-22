@@ -112,6 +112,12 @@ fun Chat() {
     var last by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<File?>(null) }
     val list = rememberLazyListState()
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) style = style.copy(photo = uri)
+    }
+    val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) style = style.copy(music = uri, musicName = fileName(context, uri), musicStart = 0)
+    }
     LaunchedEffect(msgs.size) { list.animateScrollToItem(msgs.lastIndex) }
 
     suspend fun say(text: String) {
