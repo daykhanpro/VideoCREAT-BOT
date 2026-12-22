@@ -1,4 +1,4 @@
-package tm.oraz.tekstwideo
+package com.akdepe.ai
 
 private val triggers = setOf("bolsun", "et", "edi", "çalyş", "goý", "aýyr")
 
