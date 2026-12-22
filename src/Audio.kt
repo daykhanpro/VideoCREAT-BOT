@@ -1,4 +1,4 @@
-package tm.oraz.tekstwideo
+package com.akdepe.ai
 
 import android.content.Context
 import android.media.*
