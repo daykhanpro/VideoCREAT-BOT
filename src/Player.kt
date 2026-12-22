@@ -1,4 +1,4 @@
-package tm.oraz.tekstwideo
+package com.akdepe.ai
 
 import android.content.ClipData
 import android.content.ContentProvider
@@ -68,12 +68,12 @@ fun share(context: Context, file: File) {
 
 // Ýumşak gara-çal tegelek düwme
 @Composable
-fun RoundIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    FilledIconButton(onClick, Modifier.size(48.dp), enabled = enabled, shape = CircleShape,
+fun RoundIcon(icon: ImageVector, label: String, enabled: Boolean = true, size: Int = 40, onClick: () -> Unit) {
+    FilledIconButton(onClick, Modifier.size(size.dp), enabled = enabled, shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = Color(0xFF2C2C2E), contentColor = Color(0xFFECEAE4),
-            disabledContainerColor = Color(0xFF222224), disabledContentColor = Color(0xFF77756F))) {
-        Icon(icon, label, Modifier.size(22.dp))
+            containerColor = Color(0xFF2E2E2E), contentColor = Color(0xFFECECEC),
+            disabledContainerColor = Color(0xFF222222), disabledContentColor = Color(0xFF707070))) {
+        Icon(icon, label, Modifier.size(if (size < 30) 15.dp else (size / 2).dp))
     }
 }
 
@@ -101,7 +101,7 @@ fun Player(file: File, saved: Boolean, saving: Boolean, download: () -> Unit, cl
     }
 
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF0C0C0D)).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF0B0B0B)).padding(16.dp)) {
             RoundIcon(Icons.Rounded.Close, "Ýapmak", onClick = close)
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 AndroidView({ ctx ->
@@ -124,8 +124,8 @@ fun Player(file: File, saved: Boolean, saving: Boolean, download: () -> Unit, cl
             Slider(position.toFloat(), { position = it.toInt(); view?.seekTo(it.toInt()) },
                 valueRange = 0f..length.coerceAtLeast(1).toFloat())
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Text(clock(position), color = Color(0xFFABA89F))
-                Text(clock(length), color = Color(0xFFABA89F))
+                Text(clock(position), color = Color(0xFF9E9E9E))
+                Text(clock(length), color = Color(0xFF9E9E9E))
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceEvenly) {
                 RoundIcon(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, "Ses") {
@@ -134,7 +134,7 @@ fun Player(file: File, saved: Boolean, saving: Boolean, download: () -> Unit, cl
                     media?.setVolume(volume, volume)
                 }
                 RoundIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Oýnatmak") { toggle() }
-                RoundIcon(if (saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saved && !saving, download)
+                RoundIcon(if (saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saved && !saving, onClick = download)
                 RoundIcon(Icons.Rounded.Share, "Paýlaşmak") { share(context, file) }
             }
         }
