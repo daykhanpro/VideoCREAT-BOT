@@ -21,11 +21,19 @@ android {
         minSdk = 29; targetSdk = 36; versionCode = 6; versionName = "1.5"
         ndk { abiFilters += "arm64-v8a" }
     }
+    // Hemişelik açar: GitHub Secrets-den gelýär
+    val keyPath = System.getenv("KEYSTORE_FILE")
+    if (keyPath != null) signingConfigs.create("release") {
+        storeFile = file(keyPath)
+        storePassword = System.getenv("KEYSTORE_PASSWORD")
+        keyAlias = "tekstwideo"
+        keyPassword = System.getenv("KEYSTORE_PASSWORD")
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keyPath != null) "release" else "debug")
         }
     }
     sourceSets.getByName("main") {
