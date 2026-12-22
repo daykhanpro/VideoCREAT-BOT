@@ -11,7 +11,9 @@ val manifest = file("build/gen/AndroidManifest.xml").apply {
 <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-</activity></application></manifest>""")
+</activity>
+<provider android:name=".Files" android:authorities="tm.oraz.tekstwideo.files" android:exported="false" android:grantUriPermissions="true"/>
+</application></manifest>""")
 }
 android {
     namespace = "tm.oraz.tekstwideo"
