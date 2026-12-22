@@ -2,6 +2,7 @@ package tm.oraz.tekstwideo
 
 import android.graphics.*
 import android.media.*
+import android.net.Uri
 import java.io.File
 import kotlin.math.*
 import kotlin.random.Random
@@ -17,12 +18,13 @@ val inks = listOf("Ak" to 0xFFFFFFFF, "Sary" to 0xFFFFE066, "Gök" to 0xFF9BE8FF
 val sizes = listOf("Kiçi" to 56f, "Orta" to 76f, "Uly" to 100f)
 val speeds = listOf("Haýal" to 1.5f, "Adaty" to 1f, "Çalt" to .65f)
 
-data class Style(val format: Int = 0, val anim: Int = 0, val back: Int = 0, val decor: Int = 1, val ink: Int = 0, val size: Int = 1, val speed: Int = 1)
+data class Style(val format: Int = 0, val anim: Int = 0, val back: Int = 0, val decor: Int = 1, val ink: Int = 0, val size: Int = 1, val speed: Int = 1,
+    val photo: Uri? = null, val music: Uri? = null, val musicName: String = "", val musicStart: Int = 0)
 
 private class Word(val text: String, val x: Float, val y: Float, val w: Float)
 private class Page(val words: List<Word>, val size: Float, val seconds: Float)
 
-class Scene(text: String, private val s: Style) {
+class Scene(text: String, private val s: Style, private val photo: Bitmap? = null) {
     val width = formats[s.format].second.first
     val height = formats[s.format].second.second
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -86,6 +88,15 @@ class Scene(text: String, private val s: Style) {
         paint.shader = LinearGradient(0f, 0f, width * (.5f + .5f * sin(time * .5f)), height.toFloat(), a.toInt(), b.toInt(), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.shader = null
+        photo?.let { p ->
+            val zoom = max(width.toFloat() / p.width, height.toFloat() / p.height) * (1f + .12f * (time / seconds).coerceIn(0f, 1f))
+            val w = p.width * zoom
+            val h = p.height * zoom
+            paint.alpha = 255
+            paint.isFilterBitmap = true
+            c.drawBitmap(p, null, RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), paint)
+            c.drawColor(0x66000000)
+        }
         decorate(c, time)
         paint.typeface = font; paint.textSize = page.size; paint.textAlign = Paint.Align.LEFT
         val step = .25f * speeds[s.speed].second
