@@ -7,19 +7,19 @@ plugins {
 val manifest = file("build/gen/AndroidManifest.xml").apply {
     parentFile.mkdirs()
     writeText("""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-<application android:label="Tekst Wideo" android:theme="@android:style/Theme.Material.NoActionBar">
+<application android:label="Akdepe Ai" android:theme="@android:style/Theme.Material.NoActionBar">
 <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
-<provider android:name=".Files" android:authorities="tm.oraz.tekstwideo.files" android:exported="false" android:grantUriPermissions="true"/>
+<provider android:name=".Files" android:authorities="com.akdepe.ai.files" android:exported="false" android:grantUriPermissions="true"/>
 </application></manifest>""")
 }
 android {
-    namespace = "tm.oraz.tekstwideo"
+    namespace = "com.akdepe.ai"
     compileSdk = 36
     defaultConfig {
-        applicationId = "tm.oraz.tekstwideo"
+        applicationId = "com.akdepe.ai"
         minSdk = 29; targetSdk = 36; versionCode = 6; versionName = "1.5"
         ndk { abiFilters += "arm64-v8a" }
     }
