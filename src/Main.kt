@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val dark = isSystemInDarkTheme()
-            LaunchedEffect(dark) { enableEdgeToEdge() }
+            LaunchedEffect(dark) { enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(0), androidx.activity.SystemBarStyle.dark(0)) }
             AppTheme { Surface(color = MaterialTheme.colorScheme.background) { Chat() } }
         }
     }
@@ -88,31 +88,27 @@ fun BotFace(size: Int, busy: Boolean) {
         infiniteRepeatable(tween(if (busy) 900 else 3200, easing = LinearEasing)), label = "t")
     Draw(Modifier.size(size.dp)) {
         val w = this.size.width
-        // 4 uçly saç, kelläniň öz reňkinde
+        val ink = Color.Black
+        // yana daralan owadan sac
         val hair = Path().apply {
-            moveTo(w * .18f, w * .40f)
-            quadraticTo(w * .16f, w * .20f, w * .22f, w * .10f)
-            quadraticTo(w * .30f, w * .18f, w * .36f, w * .26f)
-            quadraticTo(w * .36f, w * .10f, w * .46f, w * .02f)
-            quadraticTo(w * .50f, w * .16f, w * .56f, w * .25f)
-            quadraticTo(w * .62f, w * .08f, w * .72f, w * .04f)
-            quadraticTo(w * .70f, w * .18f, w * .72f, w * .27f)
-            quadraticTo(w * .78f, w * .16f, w * .90f, w * .14f)
-            quadraticTo(w * .84f, w * .26f, w * .82f, w * .40f)
+            moveTo(w * .14f, w * .44f)
+            cubicTo(w * .08f, w * .14f, w * .38f, w * .02f, w * .62f, w * .08f)
+            cubicTo(w * .72f, w * .11f, w * .84f, w * .09f, w * .94f, w * .01f)
+            cubicTo(w * .93f, w * .14f, w * .87f, w * .20f, w * .80f, w * .22f)
+            cubicTo(w * .90f, w * .27f, w * .92f, w * .36f, w * .88f, w * .46f)
             close()
         }
         drawPath(hair, Accent)
         drawRoundRect(Accent, Offset(w * .08f, w * .24f), Size(w * .84f, w * .72f), CornerRadius(w * .3f))
-        val eye = if (t > .93f) .03f else .18f
+        val eye = if (t > .93f) .03f else .19f
         listOf(.34f, .66f).forEach {
-            drawOval(Color.White, Offset(w * (it - .08f), w * (.52f - eye / 2)), Size(w * .16f, w * eye))
+            drawOval(ink, Offset(w * (it - .075f), w * (.53f - eye / 2)), Size(w * .15f, w * eye))
         }
         if (busy) {
-            // işleýärkä agzy açylyp-ýapylýar
             val open = .05f + .12f * (1f - kotlin.math.abs(2f * t - 1f))
-            drawOval(Color.White, Offset(w * .41f, w * (.77f - open / 2)), Size(w * .18f, w * open))
+            drawOval(ink, Offset(w * .41f, w * (.77f - open / 2)), Size(w * .18f, w * open))
         } else {
-            drawArc(Color.White, 20f, 140f, false, Offset(w * .34f, w * .60f), Size(w * .32f, w * .22f),
+            drawArc(ink, 20f, 140f, false, Offset(w * .34f, w * .60f), Size(w * .32f, w * .22f),
                 style = Stroke(w * .06f, cap = StrokeCap.Round))
         }
     }
@@ -216,18 +212,22 @@ fun Chat() {
         job = scope.launch { try { block() } finally { busy = false } }
     }
 
+    var sheet by remember { mutableStateOf(false) }
+    var form by remember { mutableStateOf<Prompt?>(null) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+
     fun send(text: String) {
         if (text.isBlank() || busy || !loaded) return
         input = ""
         msgs.add(Msg(next++, text.trim(), true))
-        val changed = command(text.trim(), style)
-        if (changed != null) {
-            style = changed
-            if (last.isEmpty()) say("Sazlamany üýtgetdim. Indi wideo tekstini ýazyň.") else run { make(last, changed) }
-        } else {
-            last = text.trim()
-            run { make(last, style) }
+        val found = parse(text.trim())
+        if (found == null) say("Aşakdaky teklipleriň birini saýlaň ýa-da + basyp prompt açyň.")
+        else {
+            val (p, body) = found
+            last = body
+            run { make(body, p.style.copy(format = style.format, music = style.music, musicName = style.musicName, musicStart = style.musicStart), false) }
         }
+        if (found == null) form = suggest(text).firstOrNull()
     }
 
     fun redo(m: Msg, s: Style) = run { style = s; last = m.source; make(m.source, s, false) }
@@ -245,80 +245,72 @@ fun Chat() {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Wideo Bot", Modifier.weight(1f), MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium)
-            IconButton({ confirm = true }, enabled = loaded && !busy && msgs.isNotEmpty()) {
-                Icon(Icons.Rounded.Edit, "Täze söhbet")
-            }
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
+            Text("Wideo Bot", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
+            NavigationDrawerItem({ Text("Promptlar") }, false, { sheet = true; scope.launch { drawer.close() } })
+            NavigationDrawerItem({ Text("Täze söhbet") }, false, {
+                if (!busy && msgs.isNotEmpty()) confirm = true
+                scope.launch { drawer.close() }
+            })
         }
-
-        if (msgs.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(48.dp))
-                BotFace(56, false)
-                Spacer(Modifier.height(16.dp))
-                Text("Salam! Nähili wideo edeli?", color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(24.dp))
-                suggestions.forEach { SuggestionChip({ input = it }, { Text(it) }) }
+    }) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
+            FilledTonalIconButton({ scope.launch { drawer.open() } }, Modifier.padding(12.dp).size(48.dp)) {
+                Icon(Icons.Rounded.Menu, "Menýu")
             }
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(msgs, key = { it.id }) { m ->
-                    Box(Modifier.fillMaxWidth(), if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                        when {
-                            m.mine -> Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface, shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.widthIn(max = 300.dp)) {
-                                Text(m.text, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                            }
-                            m.progress != null -> Column {
-                                val step = when {
-                                    m.progress < .05f -> "Tekst okalýar"
-                                    m.progress >= .9f && m.style.music != null -> "Saz goşulýar"
-                                    else -> "Kadrlar çyzylýar"
+            Surface(Modifier.weight(1f).fillMaxWidth(), RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), MaterialTheme.colorScheme.surface) {
+                if (msgs.isEmpty()) Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    Arrangement.Center, Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(96.dp))
+                    BotFace(72, false)
+                    Spacer(Modifier.height(24.dp))
+                    Text("Salam! Nähili wideo edeli?", textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineMedium)
+                } else LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(msgs, key = { it.id }) { m ->
+                        Box(Modifier.fillMaxWidth(), if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
+                            when {
+                                m.mine -> Surface(Modifier.widthIn(max = 300.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceVariant) {
+                                    Text(m.text, Modifier.padding(16.dp))
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BotFace(24, true)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("$step… ${(m.progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onBackground,
-                                        style = MaterialTheme.typography.labelLarge)
+                                m.progress != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    BotFace(32, true)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text("Wideo taýýarlanýar ${(m.progress * 100).toInt()}%")
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(progress = { m.progress }, modifier = Modifier.width(240.dp))
+                                m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, !busy, { playing = m }, { download(m) }) { draft = m.style; editing = m; menu = true }
+                                else -> Text(m.text)
                             }
-                            m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, !busy, { playing = m }, { download(m) }) { draft = m.style; editing = m; menu = true }
-                            else -> Text(m.text, color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggest(input).forEach { p -> SuggestionChip({ form = p }, { Text(p.title) }) }
+            }
+            Box(Modifier.background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
+                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(32.dp), MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalIconButton({ sheet = true }) { Icon(Icons.Rounded.Add, "Promptlar") }
+                        TextField(input, { input = it.take(600) }, Modifier.weight(1f), maxLines = 5,
+                            placeholder = { Text("Ýazyň…") },
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                        IconButton({ menu = true }) { Icon(Icons.Rounded.Tune, "Sazlamalar") }
+                        FilledIconButton({ if (busy) job?.cancel() else send(input) }, enabled = busy || input.isNotBlank()) {
+                            Icon(if (busy) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, if (busy) "Ýatyrmak" else "Ibermek")
                         }
                     }
                 }
             }
         }
-
-        // Ýazylýan ýer: tekst ýokarda, gurallar aşakda
-        Surface(Modifier.fillMaxWidth().padding(8.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column(Modifier.padding(8.dp)) {
-                TextField(input, { input = it.take(600) }, Modifier.fillMaxWidth(), maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    placeholder = { Text("Wideo tekstini ýazyň…") },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ menu = true }) { Icon(Icons.Rounded.Tune, "Sazlamalar") }
-                    Text("${formats[style.format].first}, ${if (style.photo != null) "surat" else backs[style.back].first}${if (style.music != null) ", ♫ saz bar" else ""}",
-                        Modifier.weight(1f).clickable { menu = true }.padding(8.dp),
-                        MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge)
-                    FilledIconButton({ if (busy) job?.cancel() else send(input) }, enabled = busy || input.isNotBlank()) {
-                        Icon(if (busy) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, if (busy) "Ýatyrmak" else "Ibermek")
-                    }
-                }
-            }
-        }
     }
+
+    if (sheet) PromptList({ form = it; sheet = false }) { sheet = false }
+    form?.let { p -> PromptForm(p, { form = null; input = ""; send(it) }) { form = null } }
 
     if (menu) ModalBottomSheet(onDismissRequest = { menu = false; editing = null }, containerColor = MaterialTheme.colorScheme.surface) {
         Preview(current(), editing?.source ?: input.ifBlank { "Salam, dünýä!" })
