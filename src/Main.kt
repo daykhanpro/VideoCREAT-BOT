@@ -15,9 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.os.Bundle
 import android.provider.MediaStore
-import android.widget.MediaController
 import android.widget.Toast
-import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -238,14 +236,23 @@ fun Chat() {
         if (text.isBlank() || busy || !loaded) return
         input = ""
         msgs.add(Msg(next++, text.trim(), true))
-        val found = parse(text.trim())
-        if (found == null) say("Aşakdaky teklipleriň birini saýlaň ýa-da + basyp prompt açyň.")
-        else {
-            val (p, body) = found
+        val body = text.trim()
+        val found = parse(body)
+        if (found != null) {
+            val (p, lines) = found
+            last = lines
+            // Ulanyjynyň saýlan surat, ululyk, tizlik we sazy saklanýar
+            val chosen = p.style.copy(format = style.format, size = style.size, speed = style.speed, photo = style.photo,
+                music = style.music, musicName = style.musicName, musicStart = style.musicStart)
+            run { make(lines, chosen, false) }
+        } else if (body.startsWith("/")) {
+            say("Buýrugy doly dolduryň ýa-da + basyp prompt açyň.")
+            form = suggest(body).firstOrNull()
+        } else {
+            // Adaty tekst: stil manysyna görä saýlanýar
             last = body
-            run { make(body, p.style.copy(format = style.format, music = style.music, musicName = style.musicName, musicStart = style.musicStart), false) }
+            run { make(body, style) }
         }
-        if (found == null) form = suggest(text).firstOrNull()
     }
 
     fun redo(m: Msg, s: Style) = run { style = s; last = m.source; make(m.source, s, false) }
@@ -416,22 +423,9 @@ fun Chat() {
         confirmButton = { TextButton({ remove() }) { Text("Pozmak") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Goýbolsun") } })
 
-    playing?.let { m ->
-        Dialog(onDismissRequest = { playing = null }) {
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton({ playing = null }, Modifier.align(Alignment.End)) { Icon(Icons.Rounded.Close, "Ýapmak") }
-                    val ratio = m.thumb?.let { it.width.toFloat() / it.height } ?: 1f
-                    AndroidView({ ctx ->
-                        VideoView(ctx).apply {
-                            setVideoPath(m.file!!.path)
-                            setMediaController(MediaController(ctx))
-                            setOnPreparedListener { it.isLooping = true; start() }
-                        }
-                    }, Modifier.heightIn(max = 520.dp).aspectRatio(ratio))
-                }
-            }
-        }
+    playing?.let { p ->
+        val m = msgs.find { it.id == p.id } ?: p
+        Player(m.file!!, m.saved, m.id in saving, { download(m) }) { playing = null }
     }
 }
 
@@ -447,12 +441,12 @@ fun VideoCard(m: Msg, saving: Boolean, canEdit: Boolean, play: () -> Unit, downl
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(download, enabled = !saving && !m.saved) {
-                IconText(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download,
-                    if (saving) "Ýüklenýär…" else if (m.saved) "Ýüklendi" else "Ýüklemek")
-            }
-            OutlinedButton(edit, enabled = canEdit) { IconText(Icons.Rounded.Edit, "Üýtgetmek") }
+        val context = LocalContext.current
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RoundIcon(Icons.Rounded.Visibility, "Görmek", onClick = play)
+            RoundIcon(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saving && !m.saved, download)
+            RoundIcon(Icons.Rounded.Share, "Paýlaşmak") { m.file?.let { share(context, it) } }
+            RoundIcon(Icons.Rounded.Edit, "Üýtgetmek", canEdit, edit)
         }
     }
 }
