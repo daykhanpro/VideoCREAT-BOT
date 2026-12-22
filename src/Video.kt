@@ -19,7 +19,7 @@ val sizes = listOf("Kiçi" to 56f, "Orta" to 76f, "Uly" to 100f)
 val speeds = listOf("Haýal" to 1.5f, "Adaty" to 1f, "Çalt" to .65f)
 
 data class Style(val format: Int = 0, val anim: Int = 0, val back: Int = 0, val decor: Int = 1, val ink: Int = 0, val size: Int = 1, val speed: Int = 1,
-    val photo: Uri? = null, val music: Uri? = null, val musicName: String = "", val musicStart: Int = 0)
+    val photo: Uri? = null, val music: Uri? = null, val musicName: String = "", val musicStart: Int = 0, val fx: Int = 0)
 
 private class Word(val text: String, val x: Float, val y: Float, val w: Float)
 private class Page(val words: List<Word>, val size: Float, val seconds: Float)
@@ -72,7 +72,9 @@ class Scene(text: String, private val s: Style, private val photo: Bitmap? = nul
                     r.forEach { val m = paint.measureText(it); words.add(Word(it, x, y, m)); x += m + space }
                     y += lineH
                 }
-                return Page(words, size, (words.size * .25f + 2.2f) * speeds[s.speed].second)
+                // yazuw masynkasynda harp sanyna gora wagt
+                val typing = if (s.anim == 1) words.sumOf { it.text.length + 1 } / 20f else 0f
+                return Page(words, size, (max(words.size * .25f, typing) + 2.2f) * speeds[s.speed].second)
             }
             size -= 4f
         }
@@ -97,6 +99,7 @@ class Scene(text: String, private val s: Style, private val photo: Bitmap? = nul
             c.drawBitmap(p, null, RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), paint)
             c.drawColor(0x66000000)
         }
+        effect(c, time)
         decorate(c, time)
         paint.typeface = font; paint.textSize = page.size; paint.textAlign = Paint.Align.LEFT
         val step = .25f * speeds[s.speed].second
@@ -119,6 +122,82 @@ class Scene(text: String, private val s: Style, private val photo: Bitmap? = nul
                 }
                 c.drawText(w.text, w.x, w.y, paint)
                 c.restore()
+            }
+        }
+    }
+
+    private fun effect(c: Canvas, time: Float) {
+        if (s.fx == 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val r = Random(9)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun color(v: Long) { p.color = v.toInt() }
+        fun heart(x: Float, y: Float, k: Float) = c.drawPath(Path().apply {
+            moveTo(x, y + k)
+            cubicTo(x - k * 2, y - k * .2f, x - k * .8f, y - k * 1.4f, x, y - k * .4f)
+            cubicTo(x + k * .8f, y - k * 1.4f, x + k * 2, y - k * .2f, x, y + k)
+        }, p)
+        when (s.fx) {
+            1 -> repeat(6) { n -> // feyerwerk
+                val a = ((time + n * .45f) % 1.8f) / 1.8f
+                val x = w * (.15f + r.nextFloat() * .7f)
+                val y = h * if (n % 2 == 0) .2f else .8f
+                color(longArrayOf(0xFFFFD54F, 0xFFFF5C8A, 0xFF5CE1FF)[n % 3])
+                p.alpha = (255 * (1 - a)).toInt()
+                repeat(24) { k ->
+                    val g = k * PI.toFloat() / 12
+                    c.drawCircle(x + cos(g) * a * w * .3f, y + sin(g) * a * w * .3f + a * a * 80, 6f, p)
+                }
+            }
+            2 -> { // urup duryan yurek
+                color(0xAAFF2D55)
+                heart(w / 2, h * .18f, h * .07f * (1f + .15f * max(0f, sin(time * 6))))
+                repeat(20) {
+                    val a = (time * .35f + r.nextFloat()) % 1f
+                    heart(r.nextFloat() * w, h * (1.05f - a * 1.1f), 10f + r.nextFloat() * 18)
+                }
+            }
+            3 -> { // arca
+                color(0xFF1B7A43)
+                repeat(3) { n ->
+                    val top = h * (.62f + n * .08f)
+                    c.drawPath(Path().apply {
+                        moveTo(w / 2, top); lineTo(w * (.72f + n * .06f), top + h * .14f); lineTo(w * (.28f - n * .06f), top + h * .14f); close()
+                    }, p)
+                }
+                repeat(18) { k ->
+                    color(if ((k + (time * 3).toInt()) % 2 == 0) 0xFFFFD54F else 0xFFFF4D4D)
+                    val y = r.nextFloat()
+                    c.drawCircle(w / 2 + (r.nextFloat() - .5f) * w * .5f * y, h * (.67f + .26f * y), 8f, p)
+                }
+            }
+            4 -> { // gun we tolkun
+                color(0xFFFFC15E); c.drawCircle(w / 2, h * (.62f + .14f * time / seconds), w * .17f, p)
+                repeat(3) { n ->
+                    color(longArrayOf(0xFF1E6F8F, 0xFF155A78, 0xFF0D4260)[n])
+                    val base = h * (.76f + n * .07f)
+                    c.drawPath(Path().apply {
+                        moveTo(0f, h)
+                        var x = 0f
+                        while (x <= w + 20) { lineTo(x, base + sin(x / 90 + time * (2 + n)) * 18); x += 20 }
+                        lineTo(w, h); close()
+                    }, p)
+                }
+            }
+            5 -> repeat(160) { // yyldyzlar
+                val g = r.nextFloat() * 2 * PI.toFloat()
+                val a = (r.nextFloat() + time * .35f) % 1f
+                val d = a * a * max(w, h)
+                color(0xFFFFFFFF); p.strokeWidth = 1 + a * 5
+                c.drawLine(w / 2 + cos(g) * d, h / 2 + sin(g) * d, w / 2 + cos(g) * d * 1.08f, h / 2 + sin(g) * d * 1.08f, p)
+            }
+            6 -> { // neon tor
+                color(0xFFFF3DA5); c.drawCircle(w / 2, h * .2f, w * .14f, p)
+                color(0xFF00F0FF); p.strokeWidth = 3f
+                val top = h * .7f
+                repeat(9) { n -> val a = ((n + time) % 9) / 9; val y = top + (h - top) * a * a; c.drawLine(0f, y, w, y, p) }
+                for (n in -6..6) c.drawLine(w / 2 + n * w * .04f, top, w / 2 + n * w * .25f, h, p)
             }
         }
     }
