@@ -26,12 +26,12 @@ private val Light = lightColorScheme(
 
 private val Dark = darkColorScheme(
     primary = Color(0xFFE89A66), onPrimary = Color(0xFF3A1A05),
-    background = Color(0xFF262624), onBackground = Color(0xFFECEAE4),
-    surface = Color(0xFF30302E), onSurface = Color(0xFFECEAE4),
-    surfaceVariant = Color(0xFF393937), onSurfaceVariant = Color(0xFFABA89F),
+    background = Color(0xFF0C0C0D), onBackground = Color(0xFFECEAE4),
+    surface = Color(0xFF1A1A1B), onSurface = Color(0xFFECEAE4),
+    surfaceVariant = Color(0xFF2C2C2E), onSurfaceVariant = Color(0xFFABA89F),
     secondaryContainer = Color(0xFF4D382B), onSecondaryContainer = Color(0xFFFFDCC4),
-    surfaceContainerLow = Color(0xFF30302E), surfaceContainer = Color(0xFF30302E),
-    surfaceContainerHigh = Color(0xFF393937), surfaceContainerHighest = Color(0xFF393937),
+    surfaceContainerLow = Color(0xFF1A1A1B), surfaceContainer = Color(0xFF1A1A1B),
+    surfaceContainerHigh = Color(0xFF2C2C2E), surfaceContainerHighest = Color(0xFF2C2C2E),
     outline = Color(0xFF6A6862), outlineVariant = Color(0xFF454440)
 )
 
@@ -44,7 +44,7 @@ private val Type = Typography(
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+    colorScheme = Dark,
     typography = Type,
     shapes = Shapes(medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)),
     content = content
