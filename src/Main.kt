@@ -1,5 +1,5 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-package tm.oraz.tekstwideo
+package com.akdepe.ai
 
 import android.content.ContentValues
 import android.content.Context
@@ -52,6 +52,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -136,6 +142,7 @@ fun Chat() {
     var editing by remember { mutableStateOf<Msg?>(null) }
     var draft by remember { mutableStateOf(Style()) }
     val saving = remember { mutableStateListOf<Long>() }
+    val fresh = remember { mutableStateListOf<String>() }
     fun current() = if (editing != null) draft else style
     fun change(s: Style) { if (editing != null) draft = s else style = s }
     fun failed() = Toast.makeText(context, "Faýly okap bolmady", Toast.LENGTH_SHORT).show()
@@ -181,11 +188,17 @@ fun Chat() {
         if (msgs.isNotEmpty()) list.scrollToItem(msgs.lastIndex, 100_000)
     }
 
-    fun say(text: String) { msgs.add(Msg(next++, text)) }
+    fun say(text: String) { val id = next++; fresh.add("a$id"); msgs.add(Msg(id, text)) }
 
     suspend fun make(text: String, base: Style, auto: Boolean = true) {
         val (chosen, note) = if (auto) mood(text, base) else base to ""
-        say(if (note.isEmpty()) answer(chosen) else "$note ${answer(chosen)}")
+        // AI ýaly: ilki pikirlenýär, soň jogaby ýazýar
+        val wait = next++
+        msgs.add(Msg(wait, progress = -1f))
+        try { delay(900) } finally { msgs.removeAll { it.id == wait } }
+        val reply = if (note.isEmpty()) answer(chosen) else "$note ${answer(chosen)}"
+        say(reply)
+        delay(reply.length * 22L + 250)
         val id = next++
         msgs.add(Msg(id, progress = 0f, style = chosen))
         val slot = msgs.lastIndex
@@ -209,6 +222,7 @@ fun Chat() {
                 val thumb = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
                 scene.draw(Canvas(thumb), scene.seconds - .1f)
                 saveThumb(file, thumb)
+                fresh.add("c$id")
                 Msg(id, file = file, thumb = thumb, source = text, style = chosen)
             }
         } catch (e: CancellationException) {
@@ -308,7 +322,7 @@ fun Chat() {
 
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet(Modifier.fillMaxWidth(.7f), drawerContainerColor = MaterialTheme.colorScheme.background) {
-            Text("Wideo Bot", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
+            Text("Akdepe Ai", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
             NavigationDrawerItem({ Text("Promptlar") }, false, { sheet = true; scope.launch { drawer.close() } },
                 Modifier.padding(horizontal = 8.dp), icon = { Icon(Icons.Rounded.AutoAwesome, null) })
             Text("Söhbetler", Modifier.padding(24.dp, 16.dp, 24.dp, 8.dp),
@@ -319,10 +333,10 @@ fun Chat() {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.SpaceBetween) {
-                FilledTonalIconButton({ menu = true; scope.launch { drawer.close() } }, Modifier.size(56.dp)) {
+                FilledTonalIconButton({ menu = true; scope.launch { drawer.close() } }, Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.Settings, "Sazlamalar")
                 }
-                FilledIconButton({ open(null) }, Modifier.size(56.dp), colors = IconButtonDefaults.filledIconButtonColors(
+                FilledIconButton({ open(null) }, Modifier.size(40.dp), colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.onBackground, contentColor = MaterialTheme.colorScheme.background)) {
                     Icon(Icons.Rounded.EditNote, "Täze söhbet")
                 }
@@ -331,17 +345,17 @@ fun Chat() {
     }) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton({ scope.launch { drawer.open() } }, Modifier.size(48.dp)) {
+                FilledTonalIconButton({ scope.launch { drawer.open() } }, Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.Menu, "Menýu")
                 }
                 Text(msgs.firstOrNull { it.mine }?.text ?: "Täze söhbet", Modifier.weight(1f).padding(horizontal = 12.dp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                FilledTonalIconButton({ open(null) }, Modifier.size(52.dp, 48.dp), shape = RoundedCornerShape(24.dp, 8.dp, 8.dp, 24.dp)) {
+                FilledTonalIconButton({ open(null) }, Modifier.size(44.dp, 40.dp), shape = RoundedCornerShape(20.dp, 8.dp, 8.dp, 20.dp)) {
                     Icon(Icons.Rounded.EditNote, "Täze söhbet")
                 }
                 Spacer(Modifier.width(2.dp))
                 Box {
-                    FilledTonalIconButton({ more = true }, Modifier.size(52.dp, 48.dp), shape = RoundedCornerShape(8.dp, 24.dp, 24.dp, 8.dp)) {
+                    FilledTonalIconButton({ more = true }, Modifier.size(44.dp, 40.dp), shape = RoundedCornerShape(8.dp, 20.dp, 20.dp, 8.dp)) {
                         Icon(Icons.Rounded.MoreVert, "Ýene")
                     }
                     DropdownMenu(more, { more = false }) {
@@ -364,15 +378,12 @@ fun Chat() {
                         Box(Modifier.fillMaxWidth(), if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
                             when {
                                 m.mine -> Surface(Modifier.widthIn(max = 300.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceVariant) {
-                                    Text(m.text, Modifier.padding(16.dp))
+                                    ShortText(m.text, Modifier.padding(16.dp))
                                 }
-                                m.progress != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BotFace(32, true)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text("Wideo taýýarlanýar ${(m.progress * 100).toInt()}%")
-                                }
-                                m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, !busy, { playing = m }, { download(m) }) { draft = m.style; editing = m; menu = true }
-                                else -> Text(m.text)
+                                m.progress != null -> Working(m.progress)
+                                m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, "c${m.id}" in fresh, { fresh.remove("c${m.id}") }, !busy, { playing = m }, { download(m) }) { draft = m.style; editing = m; menu = true }
+                                "a${m.id}" in fresh -> Typing(m.text) { fresh.remove("a${m.id}") }
+                                else -> ShortText(m.text)
                             }
                         }
                     }
@@ -430,25 +441,115 @@ fun Chat() {
 }
 
 @Composable
-fun VideoCard(m: Msg, saving: Boolean, canEdit: Boolean, play: () -> Unit, download: () -> Unit, edit: () -> Unit) {
-    val thumb = m.thumb ?: return
+fun VideoCard(m: Msg, saving: Boolean, typing: Boolean, typed: () -> Unit, canEdit: Boolean, play: () -> Unit, download: () -> Unit, edit: () -> Unit) {
     Column {
-        Box(Modifier.heightIn(max = 320.dp).widthIn(max = 300.dp).aspectRatio(thumb.width.toFloat() / thumb.height)
-            .clip(MaterialTheme.shapes.medium).clickable(onClick = play), Alignment.Center) {
-            Image(thumb.asImageBitmap(), "Wideo", Modifier.fillMaxSize())
-            Box(Modifier.size(56.dp).background(Color(0x99000000), CircleShape), Alignment.Center) {
-                Icon(Icons.Rounded.PlayArrow, "Görmek", Modifier.size(32.dp), Color.White)
-            }
-        }
+        VideoCover(play)
+        Spacer(Modifier.height(8.dp))
+        val info = summary(m)
+        if (typing) Typing(info, typed) else ShortText(info, Modifier.widthIn(max = 300.dp))
         Spacer(Modifier.height(8.dp))
         val context = LocalContext.current
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RoundIcon(Icons.Rounded.Visibility, "Görmek", onClick = play)
-            RoundIcon(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saving && !m.saved, download)
-            RoundIcon(Icons.Rounded.Share, "Paýlaşmak") { m.file?.let { share(context, it) } }
-            RoundIcon(Icons.Rounded.Edit, "Üýtgetmek", canEdit, edit)
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 35.dp) {
+            Row {
+                RoundIcon(Icons.Rounded.Visibility, "Görmek", size = 25, onClick = play)
+                RoundIcon(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saving && !m.saved, 25, download)
+                RoundIcon(Icons.Rounded.Share, "Paýlaşmak", size = 25) { m.file?.let { share(context, it) } }
+                RoundIcon(Icons.Rounded.Edit, "Üýtgetmek", canEdit, 25, edit)
+            }
         }
     }
+}
+
+// Ýüzi ýapyk gysga wideo kart: basylanda pleýer açylýar
+@Composable
+fun VideoCover(play: () -> Unit) {
+    val move = rememberInfiniteTransition(label = "cover")
+    val shine by move.animateFloat(-300f, 900f,
+        infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "shine")
+    val pulse by move.animateFloat(.9f, 1.1f,
+        infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+    Box(Modifier.size(220.dp, 124.dp).clip(RoundedCornerShape(20.dp))
+        .drawBehind {
+            drawRect(Color(0xFF242424))
+            val x = shine.dp.toPx() / 1.5f
+            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x33FFFFFF), Color.Transparent),
+                start = Offset(x - 80.dp.toPx(), 0f), end = Offset(x + 80.dp.toPx(), size.height)))
+        }
+        .clickable(onClick = play), Alignment.Center) {
+        Box(Modifier.size(44.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }
+            .background(Color(0xFF3A3A3A), CircleShape), Alignment.Center) {
+            Icon(Icons.Rounded.PlayArrow, "Görmek", Modifier.size(26.dp), Color(0xFFECECEC))
+        }
+    }
+}
+
+// Wideo barada gysgaça maglumat
+private fun summary(m: Msg): String {
+    val st = m.style
+    val words = m.source.replace('\n', ' ').trim()
+    val topic = if (words.length > 40) words.take(40).trimEnd() + "…" else words
+    val back = if (st.photo != null) "öz suratyňyz" else "“${backs[st.back].first}” fony"
+    val music = if (st.music != null) ", sazly" else ""
+    return "✨ Wideo taýýar: “$topic”. ${formats[st.format].first}, $back, “${anims[st.anim]}” animasiýasy$music."
+}
+
+// Harp-harpdan ýazylýan jogap; doly ölçeg öňünden alynýar
+@Composable
+fun Typing(text: String, done: () -> Unit) {
+    var n by remember(text) { mutableIntStateOf(0) }
+    LaunchedEffect(text) {
+        while (n < text.length) { delay(22); n++ }
+        done()
+    }
+    Box(Modifier.widthIn(max = 300.dp)) {
+        Text("$text▍", Modifier.alpha(0f).clearAndSetSemantics {})
+        Text(if (n < text.length) text.take(n) + "▍" else text)
+    }
+}
+
+// Pikirlenýär / döredýär: ýalpyldaýan ýazgy we nokatlar
+@Composable
+fun Working(progress: Float) {
+    val move = rememberInfiniteTransition(label = "work")
+    val t by move.animateFloat(0f, 1f,
+        infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "t")
+    val stage = when {
+        progress < 0f -> "Pikirlenýärin"
+        progress < .25f -> "Tekstiňizi okaýaryn"
+        progress < .55f -> "Sahnalary gurýaryn"
+        progress < .9f -> "Kadrlary çyzýaryn"
+        else -> "Soňky bezegleri goşýaryn"
+    }
+    val glow = Brush.linearGradient(
+        listOf(Color(0xFF777777), Color(0xFFFFFFFF), Color(0xFF777777)),
+        start = Offset(t * 900f - 300f, 0f), end = Offset(t * 900f, 0f))
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BotFace(32, true)
+            Spacer(Modifier.width(12.dp))
+            Text(stage, style = MaterialTheme.typography.bodyLarge.copy(brush = glow))
+            Spacer(Modifier.width(6.dp))
+            repeat(3) { i ->
+                val a = .25f + .75f * (1f - kotlin.math.abs(2f * ((t + 1f - i * .2f) % 1f) - 1f))
+                Box(Modifier.padding(horizontal = 2.dp).size(5.dp).alpha(a).background(Color(0xFFECECEC), CircleShape))
+            }
+        }
+        if (progress >= 0f) {
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator({ progress }, Modifier.width(220.dp).height(4.dp))
+            Spacer(Modifier.height(4.dp))
+            Text("${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+// Uzyn haty gysgaldyp görkezýär, basylanda doly açylýar
+@Composable
+fun ShortText(text: String, modifier: Modifier = Modifier) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    Text(text, modifier.clickable { open = !open }.animateContentSize(),
+        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -529,7 +630,7 @@ fun Swatches(title: String, names: List<String>, colors: List<List<Color>>, sele
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         colors.forEachIndexed { i, c ->
             val ring = if (selected == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-            Box(Modifier.size(48.dp).border(if (selected == i) 3.dp else 1.dp, ring, CircleShape)
+            Box(Modifier.size(40.dp).border(if (selected == i) 3.dp else 1.dp, ring, CircleShape)
                 .padding(4.dp).clip(CircleShape).background(Brush.linearGradient(c))
                 .selectable(selected == i, role = Role.RadioButton) { pick(i) }.semantics { contentDescription = names[i] })
         }
@@ -552,7 +653,7 @@ fun save(context: Context, file: File): Boolean {
     val values = ContentValues().apply {
         put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/TekstWideo")
+        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/AkdepeAi")
     }
     var uri: Uri? = null
     return runCatching {
