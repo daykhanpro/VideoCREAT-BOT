@@ -8,10 +8,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-// Söhbet taryhy: filesDir/chat.json, wideolar filesDir/videos
+// Her söhbet: filesDir/chats/<id>.json, wideolar filesDir/videos
 class Saved(val msgs: List<Msg>, val style: Style, val last: String)
 
 private val lock = Any()
+
+class ChatInfo(val id: Long, val title: String, val time: Long)
+
+private fun chatDir(context: Context) = File(context.filesDir, "chats").apply { mkdirs() }
+
+private fun chatFile(context: Context, id: Long) = File(chatDir(context), "$id.json")
+
+private fun chatFiles(context: Context) = chatDir(context).listFiles { f -> f.name.endsWith(".json") }.orEmpty()
 
 fun videoDir(context: Context) = File(context.filesDir, "videos").apply { mkdirs() }
 
@@ -42,20 +50,21 @@ private fun style(o: JSONObject) = Style(
     o.getString("music").takeIf { it.isNotEmpty() }?.let(Uri::parse),
     o.getString("musicName"), o.getInt("musicStart"), o.optInt("fx"))
 
-fun store(context: Context, data: Saved) = synchronized(lock) {
+fun store(context: Context, id: Long, data: Saved) = synchronized(lock) {
+    if (data.msgs.isEmpty()) return@synchronized
     val list = JSONArray()
     data.msgs.filter { it.progress == null }.forEach {
         list.put(JSONObject().put("id", it.id).put("text", it.text).put("mine", it.mine)
             .put("file", it.file?.name ?: "").put("source", it.source).put("saved", it.saved)
             .put("style", it.style.json()))
     }
-    val temp = File(context.filesDir, "chat.tmp")
+    val temp = File(chatDir(context), "$id.tmp")
     temp.writeText(JSONObject().put("msgs", list).put("style", data.style.json()).put("last", data.last).toString())
-    temp.renameTo(File(context.filesDir, "chat.json"))
+    temp.renameTo(chatFile(context, id))
 }
 
-fun restore(context: Context): Saved? = runCatching {
-    val root = JSONObject(File(context.filesDir, "chat.json").readText())
+fun restore(context: Context, id: Long): Saved? = runCatching {
+    val root = JSONObject(chatFile(context, id).readText())
     val list = root.getJSONArray("msgs")
     val msgs = (0 until list.length()).mapNotNull { i ->
         val o = list.getJSONObject(i)
@@ -69,8 +78,31 @@ fun restore(context: Context): Saved? = runCatching {
     Saved(msgs, style(root.getJSONObject("style")), root.getString("last"))
 }.getOrNull()
 
-fun clearStore(context: Context) = synchronized(lock) {
-    File(context.filesDir, "chat.json").delete()
-    File(context.filesDir, "videos").deleteRecursively()
-    File(context.filesDir, "media").deleteRecursively()
+// Köne wersiýadaky ýeke söhbeti täze sanawa geçirýär
+fun migrate(context: Context) = synchronized(lock) {
+    val old = File(context.filesDir, "chat.json")
+    if (old.exists()) old.renameTo(chatFile(context, System.currentTimeMillis()))
+    Unit
+}
+
+fun listChats(context: Context): List<ChatInfo> = synchronized(lock) {
+    chatFiles(context).mapNotNull { file ->
+        runCatching {
+            val list = JSONObject(file.readText()).getJSONArray("msgs")
+            val all = (0 until list.length()).map { list.getJSONObject(it) }
+            val first = all.firstOrNull { it.getBoolean("mine") }?.getString("text") ?: "Täze söhbet"
+            ChatInfo(file.nameWithoutExtension.toLong(), first.replace('\n', ' '), all.maxOfOrNull { it.getLong("id") } ?: 0L)
+        }.getOrNull()
+    }.sortedByDescending { it.time }
+}
+
+// Diňe şu söhbedi we başga hiç ýerde ulanylmaýan faýllaryny pozýar
+fun deleteChat(context: Context, id: Long) = synchronized(lock) {
+    chatFile(context, id).delete()
+    val used = chatFiles(context).joinToString { it.readText().replace("\\/", "/") }
+    listOf("videos", "media").forEach { dir ->
+        File(context.filesDir, dir).listFiles().orEmpty()
+            .filter { it.name.removeSuffix(".jpg") !in used }
+            .forEach { it.delete() }
+    }
 }
