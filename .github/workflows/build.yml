@@ -20,4 +20,4 @@ jobs:
           KEYSTORE_FILE: ${{ runner.temp }}/release.p12
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - uses: actions/upload-artifact@v4
-        with: { name: TekstWideo-release, path: build/outputs/apk/release/*.apk }
+        with: { name: AkdepeAi-release, path: build/outputs/apk/release/*.apk }
