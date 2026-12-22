@@ -33,14 +33,14 @@ private fun Style.json() = JSONObject()
     .put("format", format).put("anim", anim).put("back", back).put("decor", decor)
     .put("ink", ink).put("size", size).put("speed", speed)
     .put("photo", photo?.toString() ?: "").put("music", music?.toString() ?: "")
-    .put("musicName", musicName).put("musicStart", musicStart)
+    .put("fx", fx).put("musicName", musicName).put("musicStart", musicStart)
 
 private fun style(o: JSONObject) = Style(
     o.getInt("format"), o.getInt("anim"), o.getInt("back"), o.getInt("decor"),
     o.getInt("ink"), o.getInt("size"), o.getInt("speed"),
     o.getString("photo").takeIf { it.isNotEmpty() }?.let(Uri::parse),
     o.getString("music").takeIf { it.isNotEmpty() }?.let(Uri::parse),
-    o.getString("musicName"), o.getInt("musicStart"))
+    o.getString("musicName"), o.getInt("musicStart"), o.optInt("fx"))
 
 fun store(context: Context, data: Saved) = synchronized(lock) {
     val list = JSONArray()
