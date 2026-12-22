@@ -1,5 +1,5 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
-package tm.oraz.tekstwideo
+package com.akdepe.ai
 
 import android.content.ClipData
 import android.content.ClipboardManager
