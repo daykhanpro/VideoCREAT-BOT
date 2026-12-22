@@ -66,6 +66,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.activity.compose.BackHandler
 
 data class Msg(val id: Long, val text: String = "", val mine: Boolean = false, val file: File? = null, val thumb: Bitmap? = null, val progress: Float? = null, val source: String = "", val style: Style = Style(), val saved: Boolean = false)
 
@@ -130,6 +131,9 @@ fun Chat() {
     var playing by remember { mutableStateOf<Msg?>(null) }
     val list = rememberLazyListState()
     var loaded by remember { mutableStateOf(false) }
+    var chatId by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var chats by remember { mutableStateOf(emptyList<ChatInfo>()) }
+    var more by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Msg?>(null) }
     var draft by remember { mutableStateOf(Style()) }
@@ -150,15 +154,29 @@ fun Chat() {
             if (copy == null) failed() else change(current().copy(music = copy, musicName = name, musicStart = 0))
         }
     }
+    fun show(id: Long, data: Saved?) {
+        chatId = id
+        msgs.clear(); msgs.addAll(data?.msgs.orEmpty())
+        style = data?.style ?: Style()
+        last = data?.last ?: ""
+        input = ""
+    }
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { restore(context) }?.let {
-            msgs.clear(); msgs.addAll(it.msgs); style = it.style; last = it.last
+        val (all, data) = withContext(Dispatchers.IO) {
+            migrate(context)
+            val all = listChats(context)
+            all to all.firstOrNull()?.let { restore(context, it.id) }
         }
+        chats = all
+        all.firstOrNull()?.let { show(it.id, data) }
         loaded = true
     }
     val snapshot = msgs.toList()
-    LaunchedEffect(loaded, busy, snapshot, style, last) {
-        if (loaded && !busy) withContext(Dispatchers.IO) { runCatching { store(context, Saved(snapshot, style, last)) } }
+    LaunchedEffect(loaded, busy, chatId, snapshot, style, last) {
+        if (loaded && !busy) chats = withContext(Dispatchers.IO) {
+            runCatching { store(context, chatId, Saved(snapshot, style, last)) }
+            listChats(context)
+        }
     }
     val tail = msgs.lastOrNull()
     LaunchedEffect(msgs.size, tail?.file, tail?.text) {
@@ -245,19 +263,87 @@ fun Chat() {
         }
     }
 
+    // id == null bolsa täze söhbet açylýar, köne söhbet saklanýar
+    fun open(id: Long?) {
+        scope.launch { drawer.close() }
+        if (id == chatId || (id == null && msgs.isEmpty())) return
+        if (busy) {
+            Toast.makeText(context, "Wideo taýýarlanýar, biraz garaşyň", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!loaded) return
+        loaded = false
+        val old = Saved(msgs.toList(), style, last)
+        val oldId = chatId
+        scope.launch {
+            val data = withContext(Dispatchers.IO) {
+                runCatching { store(context, oldId, old) }
+                id?.let { restore(context, it) }
+            }
+            show(id ?: System.currentTimeMillis(), data)
+            loaded = true
+        }
+    }
+
+    fun remove() {
+        confirm = false
+        if (busy || !loaded) return
+        loaded = false
+        val oldId = chatId
+        show(System.currentTimeMillis(), null)
+        scope.launch {
+            chats = withContext(Dispatchers.IO) { deleteChat(context, oldId); listChats(context) }
+            loaded = true
+        }
+    }
+
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
+        ModalDrawerSheet(Modifier.fillMaxWidth(.7f), drawerContainerColor = MaterialTheme.colorScheme.background) {
             Text("Wideo Bot", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
-            NavigationDrawerItem({ Text("Promptlar") }, false, { sheet = true; scope.launch { drawer.close() } })
-            NavigationDrawerItem({ Text("Täze söhbet") }, false, {
-                if (!busy && msgs.isNotEmpty()) confirm = true
-                scope.launch { drawer.close() }
-            })
+            NavigationDrawerItem({ Text("Promptlar") }, false, { sheet = true; scope.launch { drawer.close() } },
+                Modifier.padding(horizontal = 8.dp), icon = { Icon(Icons.Rounded.AutoAwesome, null) })
+            Text("Söhbetler", Modifier.padding(24.dp, 16.dp, 24.dp, 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                items(chats, key = { it.id }) { c ->
+                    NavigationDrawerItem({ Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, c.id == chatId, { open(c.id) })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.SpaceBetween) {
+                FilledTonalIconButton({ menu = true; scope.launch { drawer.close() } }, Modifier.size(56.dp)) {
+                    Icon(Icons.Rounded.Settings, "Sazlamalar")
+                }
+                FilledIconButton({ open(null) }, Modifier.size(56.dp), colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.onBackground, contentColor = MaterialTheme.colorScheme.background)) {
+                    Icon(Icons.Rounded.EditNote, "Täze söhbet")
+                }
+            }
         }
     }) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
-            FilledTonalIconButton({ scope.launch { drawer.open() } }, Modifier.padding(12.dp).size(48.dp)) {
-                Icon(Icons.Rounded.Menu, "Menýu")
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton({ scope.launch { drawer.open() } }, Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Menu, "Menýu")
+                }
+                Text(msgs.firstOrNull { it.mine }?.text ?: "Täze söhbet", Modifier.weight(1f).padding(horizontal = 12.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                FilledTonalIconButton({ open(null) }, Modifier.size(52.dp, 48.dp), shape = RoundedCornerShape(24.dp, 8.dp, 8.dp, 24.dp)) {
+                    Icon(Icons.Rounded.EditNote, "Täze söhbet")
+                }
+                Spacer(Modifier.width(2.dp))
+                Box {
+                    FilledTonalIconButton({ more = true }, Modifier.size(52.dp, 48.dp), shape = RoundedCornerShape(8.dp, 24.dp, 24.dp, 8.dp)) {
+                        Icon(Icons.Rounded.MoreVert, "Ýene")
+                    }
+                    DropdownMenu(more, { more = false }) {
+                        DropdownMenuItem({ Text("Sazlamalar") }, { more = false; menu = true },
+                            leadingIcon = { Icon(Icons.Rounded.Settings, null) })
+                        DropdownMenuItem({ Text("Söhbeti pozmak") }, { more = false; confirm = true },
+                            enabled = !busy && msgs.isNotEmpty(), leadingIcon = { Icon(Icons.Rounded.Delete, null) })
+                    }
+                }
             }
             Surface(Modifier.weight(1f).fillMaxWidth(), RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), MaterialTheme.colorScheme.surface) {
                 if (msgs.isEmpty()) Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
@@ -326,13 +412,8 @@ fun Chat() {
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Söhbeti pozmalymy?") },
-        text = { Text("Bu söhbet we programmadaky wideolar pozular. Galereýa ýüklenenler galar.") },
-        confirmButton = {
-            TextButton({
-                confirm = false; msgs.clear(); last = ""; style = Style()
-                scope.launch(Dispatchers.IO) { clearStore(context) }
-            }) { Text("Pozmak") }
-        },
+        text = { Text("Bu söhbet we onuň wideolary pozular. Galereýa ýüklenenler galar.") },
+        confirmButton = { TextButton({ remove() }) { Text("Pozmak") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Goýbolsun") } })
 
     playing?.let { m ->
