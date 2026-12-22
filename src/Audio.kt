@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 private class Pcm(val data: ShortArray, val rate: Int, val channels: Int)
 
 // MP3 (ýa-da başga saz) -> PCM, diňe gerekli bölegi
-private fun decode(context: Context, uri: Uri, startSec: Int, seconds: Float): Pcm {
+private fun decode(context: Context, uri: Uri, startSec: Int, seconds: Float, check: () -> Unit): Pcm {
     val ex = MediaExtractor()
     var codec: MediaCodec? = null
     try {
@@ -31,6 +31,7 @@ private fun decode(context: Context, uri: Uri, startSec: Int, seconds: Float): P
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         while (true) {
+            check()
             if (!inputDone) {
                 val i = dec.dequeueInputBuffer(10_000)
                 if (i >= 0) {
@@ -74,9 +75,9 @@ private fun decode(context: Context, uri: Uri, startSec: Int, seconds: Float): P
     }
 }
 
-fun addMusic(context: Context, video: File, uri: Uri, startSec: Int, seconds: Float, result: File) {
-    var pcm = decode(context, uri, startSec, seconds)
-    if (pcm.data.isEmpty()) pcm = decode(context, uri, 0, seconds)
+fun addMusic(context: Context, video: File, uri: Uri, startSec: Int, seconds: Float, result: File, check: () -> Unit) {
+    var pcm = decode(context, uri, startSec, seconds, check)
+    if (pcm.data.isEmpty()) pcm = decode(context, uri, 0, seconds, check)
     require(pcm.data.isNotEmpty()) { "Sazy okap bolmady" }
 
     val total = (seconds * pcm.rate).toInt()
@@ -96,6 +97,7 @@ fun addMusic(context: Context, video: File, uri: Uri, startSec: Int, seconds: Fl
         var inputDone = false
         val sourceFrames = pcm.data.size / pcm.channels
         while (true) {
+            check()
             if (!inputDone) {
                 val i = enc.dequeueInputBuffer(10_000)
                 if (i >= 0) {
@@ -142,6 +144,7 @@ fun addMusic(context: Context, video: File, uri: Uri, startSec: Int, seconds: Fl
         val buffer = ByteBuffer.allocate(2_000_000)
         val info = MediaCodec.BufferInfo()
         while (true) {
+            check()
             val size = ex.readSampleData(buffer, 0)
             if (size < 0) break
             val key = if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
