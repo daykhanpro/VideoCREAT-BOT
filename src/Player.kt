@@ -68,12 +68,12 @@ fun share(context: Context, file: File) {
 
 // Ýumşak gara-çal tegelek düwme
 @Composable
-fun RoundIcon(icon: ImageVector, label: String, enabled: Boolean = true, size: Int = 40, onClick: () -> Unit) {
-    FilledIconButton(onClick, Modifier.size(size.dp), enabled = enabled, shape = CircleShape,
+fun RoundIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    FilledIconButton(onClick, Modifier.size(40.dp), enabled = enabled, shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = Color(0xFF2E2E2E), contentColor = Color(0xFFECECEC),
             disabledContainerColor = Color(0xFF222222), disabledContentColor = Color(0xFF707070))) {
-        Icon(icon, label, Modifier.size(if (size < 30) 15.dp else (size / 2).dp))
+        Icon(icon, label, Modifier.size(24.dp))
     }
 }
 
