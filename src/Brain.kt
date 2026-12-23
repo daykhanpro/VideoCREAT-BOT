@@ -9,9 +9,17 @@ fun command(text: String, old: Style): Style? {
     if (words.size > 7 || words.none { it in triggers }) return null
     var s = old
     fun has(vararg k: String) = k.any { key -> words.any { it.startsWith(key) } }
+    // Adaty gutlag buýruk hasaplanmaz ýaly: sazlamanyň ady ýa-da örän gysga buýruk gerek
+    val named = has("fon", "reňk", "reňg", "ýazgy", "animasi", "bezeg", "saz", "surat", "ölçeg", "format", "tizli") ||
+        formats.any { it.first in words }
+    val short = words.size <= 3 && words.any { it == "et" || it == "edi" || it == "çalyş" }
+    if (!named && !short) return null
     formats.forEachIndexed { i, f -> if (f.first in words) s = s.copy(format = i) }
     backs.forEachIndexed { i, b -> if (b.first.lowercase() in t) s = s.copy(back = i, photo = null) }
-    inks.forEachIndexed { i, c -> if (c.first.lowercase() in words) s = s.copy(ink = i) }
+    if (has("fon")) {
+        // "fony gök et": gök fon
+        if ("gök" in words) s = s.copy(back = 2, photo = null)
+    } else inks.forEachIndexed { i, c -> if (c.first.lowercase() in words) s = s.copy(ink = i) }
     listOf("maşynka" to 1, "ulal" to 2, "aşak" to 3, "bök" to 4).forEach { if (has(it.first)) s = s.copy(anim = it.second) }
     listOf("köpürjik" to 1, "ýüre" to 2, "ýyldyz" to 3).forEach { if (has(it.first)) s = s.copy(decor = it.second) }
     if ("gar" in words) s = s.copy(decor = 4)
@@ -25,20 +33,6 @@ fun command(text: String, old: Style): Style? {
         if (has("bezeg")) s = s.copy(decor = 0)
     }
     return if (s == old) null else s
-}
-
-// Tekstiň manysyna görä stil (diňe ulanyjy üýtgetmedik bolsa)
-fun mood(text: String, s: Style): Pair<Style, String> {
-    val t = text.lowercase()
-    fun has(vararg k: String) = k.any { it in t }
-    val found = when {
-        has("täze ýyl", "gyş") -> Triple(0, 4, "Gyş duýgusyny goşýaryn ❄")
-        has("doglan", "gutla", "baýram", "toý") -> Triple(5, 3, "Baýramçylyk stilini saýladym 🎉")
-        has("söý", "ýürek") -> Triple(7, 2, "Ýürejikli stil saýladym ❤")
-        else -> null
-    }
-    if (found == null || s.back != Style().back || s.decor != Style().decor) return s to ""
-    return s.copy(back = found.first, decor = found.second) to found.third
 }
 
 fun answer(s: Style): String {
