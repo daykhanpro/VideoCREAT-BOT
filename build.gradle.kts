@@ -7,11 +7,15 @@ plugins {
 val manifest = file("build/gen/AndroidManifest.xml").apply {
     parentFile.mkdirs()
     writeText("""<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+<uses-permission android:name="android.permission.WAKE_LOCK"/>
 <application android:label="Akdepe Ai" android:theme="@android:style/Theme.Material.NoActionBar">
 <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
+<service android:name=".Work" android:exported="false" android:foregroundServiceType="dataSync"/>
 <provider android:name=".Files" android:authorities="com.akdepe.ai.files" android:exported="false" android:grantUriPermissions="true"/>
 </application></manifest>""")
 }
