@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,13 +68,14 @@ import java.io.File
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 
-data class Msg(val id: Long, val text: String = "", val mine: Boolean = false, val file: File? = null, val thumb: Bitmap? = null, val progress: Float? = null, val source: String = "", val style: Style = Style(), val saved: Boolean = false)
+data class Msg(val id: Long, val text: String = "", val mine: Boolean = false, val file: File? = null, val thumb: Bitmap? = null, val progress: Float? = null, val source: String = "", val style: Style = Style(), val saved: Boolean = false, val help: Boolean = false)
 
 private val suggestions = listOf("Doglan günüň gutly bolsun!", "Seni söýýärin", "Täze ýylyňyz gutly!")
 
@@ -139,6 +142,7 @@ fun Chat() {
     var chats by remember { mutableStateOf(emptyList<ChatInfo>()) }
     var more by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var doomed by remember { mutableStateOf<Msg?>(null) }
     var editing by remember { mutableStateOf<Msg?>(null) }
     var draft by remember { mutableStateOf(Style()) }
     val saving = remember { mutableStateListOf<Long>() }
@@ -190,13 +194,13 @@ fun Chat() {
 
     fun say(text: String) { val id = next++; fresh.add("a$id"); msgs.add(Msg(id, text)) }
 
-    suspend fun make(text: String, base: Style, auto: Boolean = true) {
-        val (chosen, note) = if (auto) mood(text, base) else base to ""
+    suspend fun make(text: String, chosen: Style) {
         // AI ýaly: ilki pikirlenýär, soň jogaby ýazýar
         val wait = next++
         msgs.add(Msg(wait, progress = -1f))
         try { delay(900) } finally { msgs.removeAll { it.id == wait } }
-        val reply = if (note.isEmpty()) answer(chosen) else "$note ${answer(chosen)}"
+        val reply = answer(chosen)
+        val replyId = next
         say(reply)
         delay(reply.length * 22L + 250)
         val id = next++
@@ -204,13 +208,16 @@ fun Chat() {
         val slot = msgs.lastIndex
         val file = File(videoDir(context), "wideo_$id.mp4")
         val silent = File(context.cacheDir, "silent_$id.mp4")
+        val started = SystemClock.elapsedRealtime()
+        fun waited() = (SystemClock.elapsedRealtime() - started) / 15_000f
         try {
+            Work.start(context)
             msgs[slot] = withContext(Dispatchers.Default) {
                 val active = coroutineContext
                 val scene = Scene(text, chosen, chosen.photo?.let { loadPhoto(context, it) })
                 val update = { p: Float ->
                     active.ensureActive()
-                    msgs[slot] = Msg(id, progress = p, style = chosen)
+                    msgs[slot] = Msg(id, progress = minOf(p, waited()), style = chosen)
                 }
                 val music = chosen.music
                 if (music == null) encode(scene, file, update)
@@ -222,9 +229,16 @@ fun Chat() {
                 val thumb = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
                 scene.draw(Canvas(thumb), scene.seconds - .1f)
                 saveThumb(file, thumb)
+                // Wideo tiz taýýar bolsa-da, iň az 15 sekunt garaşdyrýar
+                while (waited() < 1f) {
+                    update(waited().coerceAtMost(.99f))
+                    delay(100)
+                }
                 fresh.add("c$id")
+                fresh.add("v$id")
                 Msg(id, file = file, thumb = thumb, source = text, style = chosen)
             }
+            msgs.removeAll { it.id == replyId }
         } catch (e: CancellationException) {
             file.delete()
             msgs[slot] = Msg(id, "Wideo ýatyryldy.")
@@ -233,6 +247,7 @@ fun Chat() {
             msgs[slot] = Msg(id, "Wideo döredip bolmady: ${e.message}. Gaýtadan synanyşyň.")
         } finally {
             silent.delete()
+            Work.stop(context)
         }
     }
 
@@ -252,24 +267,38 @@ fun Chat() {
         msgs.add(Msg(next++, text.trim(), true))
         val body = text.trim()
         val found = parse(body)
-        if (found != null) {
+        // Buýruk soňky wideonyň stiline ulanylýar
+        val video = msgs.lastOrNull { it.file != null }
+        val changed = if (body.startsWith("/")) null else command(body, video?.style ?: style)
+        if (changed != null) {
+            style = changed
+            val source = video?.source ?: last
+            if (source.isBlank()) say("Sazlama üýtgedildi. Indi wideo tekstini ýazyň.")
+            else run { make(source, changed) }
+        } else if (found != null) {
             val (p, lines) = found
             last = lines
             // Ulanyjynyň saýlan surat, ululyk, tizlik we sazy saklanýar
             val chosen = p.style.copy(format = style.format, size = style.size, speed = style.speed, photo = style.photo,
                 music = style.music, musicName = style.musicName, musicStart = style.musicStart)
-            run { make(lines, chosen, false) }
+            run { make(lines, chosen) }
         } else if (body.startsWith("/")) {
             say("Buýrugy doly dolduryň ýa-da + basyp prompt açyň.")
             form = suggest(body).firstOrNull()
         } else {
-            // Adaty tekst: stil manysyna görä saýlanýar
-            last = body
-            run { make(body, style) }
+            // Adaty hat: wideo döretmän, promptlara ugrukdyrýar
+            run {
+                val wait = next++
+                msgs.add(Msg(wait, progress = -1f))
+                try { delay(10_000) } finally { msgs.removeAll { it.id == wait } }
+                val id = next++
+                fresh.add("a$id")
+                msgs.add(Msg(id, "Wideo döretmek üçin buýruk ýa-da prompt saýlaň. Aşakdaky düwme sanawy açar.", help = true))
+            }
         }
     }
 
-    fun redo(m: Msg, s: Style) = run { style = s; last = m.source; make(m.source, s, false) }
+    fun redo(m: Msg, s: Style) = run { style = s; last = m.source; make(m.source, s) }
 
     fun download(m: Msg) {
         val file = m.file ?: return
@@ -289,7 +318,7 @@ fun Chat() {
         scope.launch { drawer.close() }
         if (id == chatId || (id == null && msgs.isEmpty())) return
         if (busy) {
-            Toast.makeText(context, "Wideo taýýarlanýar, biraz garaşyň", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Biraz garaşyň", Toast.LENGTH_SHORT).show()
             return
         }
         if (!loaded) return
@@ -315,6 +344,21 @@ fun Chat() {
         scope.launch {
             chats = withContext(Dispatchers.IO) { deleteChat(context, oldId); listChats(context) }
             loaded = true
+        }
+    }
+
+    fun erase(m: Msg) {
+        doomed = null
+        if (busy || !loaded) return
+        msgs.removeAll { it.id == m.id }
+        val empty = msgs.isEmpty()
+        val id = chatId
+        scope.launch {
+            chats = withContext(Dispatchers.IO) {
+                m.file?.let { it.delete(); File(it.path + ".jpg").delete() }
+                if (empty) deleteChat(context, id)
+                listChats(context)
+            }
         }
     }
 
@@ -381,7 +425,15 @@ fun Chat() {
                                     ShortText(m.text, Modifier.padding(16.dp))
                                 }
                                 m.progress != null -> Working(m.progress)
-                                m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, "c${m.id}" in fresh, { fresh.remove("c${m.id}") }, !busy, { playing = m }, { download(m) }) { draft = m.style; editing = m; menu = true }
+                                m.file != null && m.thumb != null -> VideoCard(m, m.id in saving, "c${m.id}" in fresh, { fresh.remove("c${m.id}") }, "v${m.id}" in fresh, { fresh.remove("v${m.id}") }, !busy, { playing = m }, { download(m) }, { doomed = m }) { draft = m.style; editing = m; menu = true }
+                                m.help -> Column {
+                                    if ("a${m.id}" in fresh) Typing(m.text) { fresh.remove("a${m.id}") }
+                                    else {
+                                        Text(m.text, Modifier.widthIn(max = 300.dp))
+                                        Spacer(Modifier.height(8.dp))
+                                        FilledTonalButton({ sheet = true }) { IconText(Icons.Rounded.AutoAwesome, "Buýruklar we promptlar") }
+                                    }
+                                }
                                 "a${m.id}" in fresh -> Typing(m.text) { fresh.remove("a${m.id}") }
                                 else -> ShortText(m.text)
                             }
@@ -434,6 +486,15 @@ fun Chat() {
         confirmButton = { TextButton({ remove() }) { Text("Pozmak") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Goýbolsun") } })
 
+    doomed?.let { m ->
+        AlertDialog(
+            onDismissRequest = { doomed = null },
+            title = { Text("Wideony pozmalymy?") },
+            text = { Text("Galereýa ýüklenen nusgasy galar.") },
+            confirmButton = { TextButton({ erase(m) }) { Text("Pozmak") } },
+            dismissButton = { TextButton({ doomed = null }) { Text("Goýbolsun") } })
+    }
+
     playing?.let { p ->
         val m = msgs.find { it.id == p.id } ?: p
         Player(m.file!!, m.saved, m.id in saving, { download(m) }) { playing = null }
@@ -441,28 +502,30 @@ fun Chat() {
 }
 
 @Composable
-fun VideoCard(m: Msg, saving: Boolean, typing: Boolean, typed: () -> Unit, canEdit: Boolean, play: () -> Unit, download: () -> Unit, edit: () -> Unit) {
+fun VideoCard(m: Msg, saving: Boolean, typing: Boolean, typed: () -> Unit, covered: Boolean, reveal: () -> Unit, canEdit: Boolean, play: () -> Unit, download: () -> Unit, delete: () -> Unit, edit: () -> Unit) {
     Column {
-        VideoCover(play)
+        VideoCover(m.thumb!!, covered, reveal, play)
         Spacer(Modifier.height(8.dp))
         val info = summary(m)
         if (typing) Typing(info, typed) else ShortText(info, Modifier.widthIn(max = 300.dp))
         Spacer(Modifier.height(8.dp))
         val context = LocalContext.current
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 35.dp) {
-            Row {
-                RoundIcon(Icons.Rounded.Visibility, "Görmek", size = 25, onClick = play)
-                RoundIcon(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saving && !m.saved, 25, download)
-                RoundIcon(Icons.Rounded.Share, "Paýlaşmak", size = 25) { m.file?.let { share(context, it) } }
-                RoundIcon(Icons.Rounded.Edit, "Üýtgetmek", canEdit, 25, edit)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RoundIcon(Icons.Rounded.Visibility, "Görmek", onClick = play)
+            RoundIcon(if (m.saved) Icons.Rounded.Check else Icons.Rounded.Download, "Ýüklemek", !saving && !m.saved, download)
+            RoundIcon(Icons.Rounded.Share, "Paýlaşmak") { m.file?.let { share(context, it) } }
+            RoundIcon(Icons.Rounded.Edit, "Üýtgetmek", canEdit, edit)
+            RoundIcon(Icons.Rounded.Delete, "Pozmak", canEdit, delete)
         }
     }
 }
 
-// Ýüzi ýapyk gysga wideo kart: basylanda pleýer açylýar
+// Täze wideo 5 sekunt animasiýa bilen ýapyk durýar, soň hakyky şekili görünýär
 @Composable
-fun VideoCover(play: () -> Unit) {
+fun VideoCover(thumb: Bitmap, covered: Boolean, reveal: () -> Unit, play: () -> Unit) {
+    LaunchedEffect(covered) {
+        if (covered) { delay(5000); reveal() }
+    }
     val move = rememberInfiniteTransition(label = "cover")
     val shine by move.animateFloat(-300f, 900f,
         infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "shine")
@@ -472,10 +535,11 @@ fun VideoCover(play: () -> Unit) {
         .drawBehind {
             drawRect(Color(0xFF242424))
             val x = shine.dp.toPx() / 1.5f
-            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x33FFFFFF), Color.Transparent),
+            if (covered) drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x33FFFFFF), Color.Transparent),
                 start = Offset(x - 80.dp.toPx(), 0f), end = Offset(x + 80.dp.toPx(), size.height)))
         }
         .clickable(onClick = play), Alignment.Center) {
+        if (!covered) Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         Box(Modifier.size(44.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }
             .background(Color(0xFF3A3A3A), CircleShape), Alignment.Center) {
             Icon(Icons.Rounded.PlayArrow, "Görmek", Modifier.size(26.dp), Color(0xFFECECEC))
@@ -513,20 +577,14 @@ fun Working(progress: Float) {
     val move = rememberInfiniteTransition(label = "work")
     val t by move.animateFloat(0f, 1f,
         infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "t")
-    val stage = when {
-        progress < 0f -> "Pikirlenýärin"
-        progress < .25f -> "Tekstiňizi okaýaryn"
-        progress < .55f -> "Sahnalary gurýaryn"
-        progress < .9f -> "Kadrlary çyzýaryn"
-        else -> "Soňky bezegleri goşýaryn"
-    }
+    val stage = if (progress < 0f) "Pikirlenýär" else "Wideo döredilýär"
     val glow = Brush.linearGradient(
         listOf(Color(0xFF777777), Color(0xFFFFFFFF), Color(0xFF777777)),
         start = Offset(t * 900f - 300f, 0f), end = Offset(t * 900f, 0f))
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BotFace(32, true)
-            Spacer(Modifier.width(12.dp))
+            if (progress < 0f) BotFace(32, true) else Clapper()
+            Spacer(Modifier.width(10.dp))
             Text(stage, style = MaterialTheme.typography.bodyLarge.copy(brush = glow))
             Spacer(Modifier.width(6.dp))
             repeat(3) { i ->
@@ -540,6 +598,29 @@ fun Working(progress: Float) {
             Spacer(Modifier.height(4.dp))
             Text("${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+// Kino "şakyldawugy": gapagy açylyp ýapylýar
+@Composable
+fun Clapper() {
+    val move = rememberInfiniteTransition(label = "clap")
+    val angle by move.animateFloat(0f, -28f,
+        infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "angle")
+    Draw(Modifier.size(28.dp)) {
+        val w = size.width
+        val corner = CornerRadius(w * .08f)
+        drawRoundRect(Color(0xFF3A3A3A), Offset(w * .08f, w * .44f), Size(w * .84f, w * .48f), corner)
+        drawPath(Path().apply {
+            moveTo(w * .40f, w * .54f); lineTo(w * .66f, w * .68f); lineTo(w * .40f, w * .82f); close()
+        }, Accent)
+        rotate(angle, Offset(w * .10f, w * .42f)) {
+            drawRoundRect(Accent, Offset(w * .08f, w * .28f), Size(w * .84f, w * .15f), corner)
+            repeat(3) { i ->
+                val x = w * (.22f + i * .24f)
+                drawLine(Color.White, Offset(x, w * .42f), Offset(x + w * .09f, w * .29f), w * .07f)
+            }
         }
     }
 }
