@@ -55,7 +55,7 @@ fun store(context: Context, id: Long, data: Saved) = synchronized(lock) {
     val list = JSONArray()
     data.msgs.filter { it.progress == null }.forEach {
         list.put(JSONObject().put("id", it.id).put("text", it.text).put("mine", it.mine)
-            .put("file", it.file?.name ?: "").put("source", it.source).put("saved", it.saved)
+            .put("file", it.file?.name ?: "").put("source", it.source).put("saved", it.saved).put("help", it.help)
             .put("style", it.style.json()))
     }
     val temp = File(chatDir(context), "$id.tmp")
@@ -73,7 +73,7 @@ fun restore(context: Context, id: Long): Saved? = runCatching {
         val thumb = file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(thumbFile(it).path) }
         if (file != null && thumb == null) null
         else Msg(o.getLong("id"), o.getString("text"), o.getBoolean("mine"), file, thumb,
-            source = o.getString("source"), style = style(o.getJSONObject("style")), saved = o.getBoolean("saved"))
+            source = o.getString("source"), style = style(o.getJSONObject("style")), saved = o.getBoolean("saved"), help = o.optBoolean("help"))
     }
     Saved(msgs, style(root.getJSONObject("style")), root.getString("last"))
 }.getOrNull()
